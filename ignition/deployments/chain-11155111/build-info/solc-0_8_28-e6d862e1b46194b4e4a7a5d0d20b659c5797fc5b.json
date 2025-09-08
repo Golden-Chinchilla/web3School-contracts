@@ -1,0 +1,39 @@
+{
+  "_format": "hh3-sol-build-info-1",
+  "id": "solc-0_8_28-e6d862e1b46194b4e4a7a5d0d20b659c5797fc5b",
+  "solcVersion": "0.8.28",
+  "solcLongVersion": "0.8.28+commit.7893614a",
+  "userSourceNameMap": {
+    "contracts/CourseRegistry1155.sol": "project/contracts/CourseRegistry1155.sol"
+  },
+  "input": {
+    "language": "Solidity",
+    "settings": {
+      "evmVersion": "cancun",
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "outputSelection": {
+        "*": {
+          "": [
+            "ast"
+          ],
+          "*": [
+            "abi",
+            "evm.bytecode",
+            "evm.deployedBytecode",
+            "evm.methodIdentifiers",
+            "metadata"
+          ]
+        }
+      },
+      "remappings": []
+    },
+    "sources": {
+      "project/contracts/CourseRegistry1155.sol": {
+        "content": "// SPDX-License-Identifier: MIT\r\npragma solidity ^0.8.20;\r\n\r\ninterface IERC20Like {\r\n    function transferFrom(\r\n        address from,\r\n        address to,\r\n        uint256 amount\r\n    ) external returns (bool);\r\n}\r\n\r\ninterface ICoursePass1155 {\r\n    function mint(\r\n        address to,\r\n        uint256 id,\r\n        uint256 amount,\r\n        bytes calldata data\r\n    ) external;\r\n    function balanceOf(\r\n        address account,\r\n        uint256 id\r\n    ) external view returns (uint256);\r\n}\r\n\r\n/**\r\n * @title CourseRegistry1155\r\n * @notice 业务合约：建课 / 购买 / 改价。购买成功后给买家发放 ERC1155 通行证。\r\n *         付款代币为 Phantom (PHT) 的 ERC20；用户需先对本合约 approve PHT，再调用 purchase。\r\n */\r\ncontract CourseRegistry1155 {\r\n    IERC20Like public immutable PHT; // Phantom (PHT) 代币（ERC20）\r\n    ICoursePass1155 public immutable PASS; // 课程通行证（ERC1155）\r\n\r\n    struct Course {\r\n        address author; // 收款人（课程作者）\r\n        uint256 price; // 价格（单位：PHT 的最小单位，通常 18 位）\r\n        bool exists; // 是否存在\r\n    }\r\n\r\n    uint256 public nextId; // 自增 courseId（从1开始）\r\n    mapping(uint256 => Course) public courses; // 课程表\r\n\r\n    // -------- Events --------\r\n    event CourseCreated(\r\n        uint256 indexed id,\r\n        address indexed author,\r\n        uint256 price\r\n    );\r\n    event CoursePurchased(\r\n        uint256 indexed id,\r\n        address indexed buyer,\r\n        uint256 price\r\n    );\r\n    event CoursePriceUpdated(\r\n        uint256 indexed id,\r\n        uint256 oldPrice,\r\n        uint256 newPrice\r\n    );\r\n\r\n    // -------- Errors（省gas）--------\r\n    error CourseNotExist();\r\n    error AlreadyOwned();\r\n    error NotAuthor();\r\n    error InvalidPrice();\r\n\r\n    /**\r\n     * @param phtToken   你已部署的 PHT ERC20 地址（Sepolia：0x25d3...F2717）\r\n     * @param pass1155   已部署的 CoursePass1155 地址\r\n     */\r\n    constructor(address phtToken, address pass1155) {\r\n        require(phtToken != address(0) && pass1155 != address(0), \"zero addr\");\r\n        PHT = IERC20Like(phtToken);\r\n        PASS = ICoursePass1155(pass1155);\r\n    }\r\n\r\n    /// @notice 创建课程（任何人可创建）\r\n    /// @param price 课程价格（PHT 最小单位）\r\n    /// @return id 新课程ID\r\n    function createCourse(uint256 price) external returns (uint256 id) {\r\n        if (price == 0) revert InvalidPrice();\r\n        id = ++nextId;\r\n        courses[id] = Course({author: msg.sender, price: price, exists: true});\r\n        emit CourseCreated(id, msg.sender, price);\r\n    }\r\n\r\n    /// @notice 购买课程（需先 PHT.approve(address(this), price)）\r\n    function purchase(uint256 courseId) external {\r\n        Course memory c = courses[courseId];\r\n        if (!c.exists) revert CourseNotExist();\r\n\r\n        // 已拥有（1155余额>0）则拒绝重复购买\r\n        if (PASS.balanceOf(msg.sender, courseId) > 0) revert AlreadyOwned();\r\n\r\n        // 支付：将 PHT 从买家转给作者（不做托管/提现，最简单）\r\n        bool ok = PHT.transferFrom(msg.sender, c.author, c.price);\r\n        require(ok, \"PHT transferFrom failed\");\r\n\r\n        // 发放通行证：1 张即可代表拥有\r\n        PASS.mint(msg.sender, courseId, 1, \"\");\r\n\r\n        emit CoursePurchased(courseId, msg.sender, c.price);\r\n    }\r\n\r\n    /// @notice 作者改价\r\n    function updatePrice(uint256 courseId, uint256 newPrice) external {\r\n        if (newPrice == 0) revert InvalidPrice();\r\n        Course storage c = courses[courseId];\r\n        if (!c.exists) revert CourseNotExist();\r\n        if (msg.sender != c.author) revert NotAuthor();\r\n\r\n        uint256 old = c.price;\r\n        c.price = newPrice;\r\n        emit CoursePriceUpdated(courseId, old, newPrice);\r\n    }\r\n\r\n    /// @notice 判权辅助：拥有通行证即为已购\r\n    function hasPurchased(\r\n        address user,\r\n        uint256 courseId\r\n    ) external view returns (bool) {\r\n        return PASS.balanceOf(user, courseId) > 0;\r\n    }\r\n}\r\n"
+      }
+    }
+  }
+}
